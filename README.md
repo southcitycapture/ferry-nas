@@ -1,16 +1,44 @@
-# Ferry
+<p align="center">
+  <img src="docs/images/hero.svg" alt="Ferry: Dropbox to your NAS, checked on arrival. A ferry carries months of work, as containers, from a Dropbox quay to a NAS." width="100%">
+</p>
 
-Copy Dropbox folders onto a NAS, and know they arrived. Ferry is a small Next.js
-app that drives [rclone](https://rclone.org)'s remote-control daemon: browse
-Dropbox, pick a destination, start a copy, and watch it. Copies resume by
-themselves, stop before the device is full, and are checked file by file at the end.
+<p align="center">
+  <a href="#set-up"><b>Set up</b></a> &nbsp;·&nbsp;
+  <a href="docs/autopilot.md"><b>Autopilot</b></a> &nbsp;·&nbsp;
+  <a href="docs/how-it-works.md"><b>How it works</b></a> &nbsp;·&nbsp;
+  <a href="ROADMAP.md"><b>Roadmap</b></a> &nbsp;·&nbsp;
+  <a href="CONTRIBUTING.md"><b>Contribute</b></a>
+</p>
 
-**Autopilot** (optional) goes further: each week it archives finished month folders
-from Dropbox to the NAS and proposes what can be deleted. It starts in dry run, and
-deletions wait for your approval.
+Dropbox fills up, and the finished work belongs on the NAS. Ferry moves it there and
+makes sure it arrived. It's a small web app for your own network, built on
+[rclone](https://rclone.org) and made for teams with terabytes of photos and video.
 
-> **Autopilot can delete files.** Read [Autopilot](#autopilot) and check a few
-> dry-run plans before you switch it to Live. Ferry is not a backup.
+## Copy a folder, and know it arrived
+
+Pick a Dropbox folder, pick a device, press Start.
+
+<img src="docs/images/transfers.png" alt="Ferry's main page: Dropbox folders on the left, two NAS devices with their free space on the right, and transfers with live progress and verified badges below." width="100%">
+
+- **It picks up where it stopped.** After a restart or a network problem it resumes by itself.
+- **It leaves room.** A copy stops before the device goes below the free space you reserve.
+- **It checks.** Every source file must be at the destination with the same size.
+- **It keeps going without you.** Close the tab; the server follows the copy and queues the next.
+
+## Let Autopilot do it every week
+
+If you keep one folder per month, Autopilot archives the finished ones and tells you
+what can go. Claude can write the plan, or built-in rules do. Either way, fixed rules
+in the code decide what is allowed.
+
+<img src="docs/images/journey.svg" alt="One month's journey: copy, check, ask, check again, then make room on Dropbox." width="100%">
+
+<img src="docs/images/autopilot.png" alt="The Autopilot page: space on Dropbox and the archive, this week's plan in plain English, and a removal waiting for approval." width="100%">
+
+> [!IMPORTANT]
+> **Autopilot can delete files.** It starts in dry run, which only plans. In Live,
+> deletions wait for your approval unless you switch on a standing rule. Read
+> [how it works](docs/autopilot.md) first. Ferry is not a backup.
 
 ## Set up
 
@@ -29,6 +57,7 @@ and the NAS (often the NAS itself).
 3. Start Ferry:
 
    ```bash
+   git clone https://github.com/southcitycapture/ferry-nas.git && cd ferry-nas
    cp .env.example .env.local   # then fill in the Required part
    npm install
    npm run dev                  # http://localhost:3000
@@ -42,34 +71,10 @@ loaded. Ferry follows transfers from the server, so it must be one long-running
 process, not serverless. Put it behind HTTPS or a private network: see
 [SECURITY.md](SECURITY.md). `scripts/deploy.sh` is an example for a Proxmox container.
 
-## Folder names
+Using Autopilot? [Tell it what your folders are called](docs/autopilot.md#folder-names).
 
-Browsing and copying work with any folders. Autopilot works on **one folder per
-month**, and needs to know what yours are called:
-
-| Variable | Default | Meaning |
-|---|---|---|
-| `FERRY_DROPBOX_MONTHS` | `Real Estate/{year}/Working Files` | Dropbox folder holding a year's month folders |
-| `FERRY_ARCHIVE_YEAR` | `RealEstate-{year}` | The archive's folder for a year, on the device's share |
-| `FERRY_MONTH_FOLDER` | `WF {n}_` | How a month folder's name starts; `{n}` is the month's number |
-| `FERRY_RECYCLE_BIN` | `@Recycle` | The NAS's recycle bin: `"#recycle"` on Synology, empty for none |
-
-The defaults find `Real Estate/2026/Working Files/WF 7_Jul` and archive it to
-`RealEstate-2026/WF 7_Jul`. For `Shoots/2026/7 - July` archived to
-`Old/2026/7 - July`:
-
-```bash
-FERRY_DROPBOX_MONTHS="Shoots/{year}"
-FERRY_ARCHIVE_YEAR="Old/{year}"
-FERRY_MONTH_FOLDER="{n} - "
-```
-
-Choose a month pattern that no other folder matches: with `{n}_`, a folder called
-`3_Main Street` is March. A setting Ferry can't read one way only is an error, and
-then nothing is deleted. Each action also remembers which Dropbox and archive device
-it was planned for, and stops if you've changed them since.
-
-## Accounts and passwords
+<details>
+<summary><b>Accounts and passwords</b></summary>
 
 Anyone with the team invite code (`FERRY_APP_PASSWORD` in the env file) can
 create an account on `/signup`. Passwords are stored scrypt-hashed in
@@ -87,98 +92,10 @@ create an account on `/signup`. Passwords are stored scrypt-hashed in
 - **Change the invite code:** edit `FERRY_APP_PASSWORD` in the env file and
   restart Ferry. Existing accounts are unaffected.
 
-## Transfers
+</details>
 
-- An interrupted transfer (engine restart, network or NAS timeout) resumes by
-  itself: 5 tries in a row, from 1 minute to 3 hours apart. Stop calls it off.
-- Two copies at once per device (`FERRY_MAX_COPIES`); more wait in a queue.
-- After a copy, every source file must be at the destination with the same size.
-  rclone reports differences only in the job's *output*, never as a failed job:
-  read them with `readCheck` in `src/lib/rcd.ts`.
-- Each engine job gets its own group name, because rclone reuses job numbers
-  after a restart.
-
-`npm test` runs the checks (Node 22.18+). Those that need an engine start a
-private rclone on this machine with temp folders and touch nothing else.
-
-## Autopilot
-
-`/autopilot` runs the storage housekeeping every week (Sunday 22:00 by default) so
-months move off Dropbox without anyone remembering to. Choose the archive device
-under Rules on that page first; until then it does nothing.
-
-1. **Scan** both tiers: every month folder on Dropbox and on the archive
-   device (nested or flat inside its year), with sizes, file counts, newest edit
-   and a by-kind breakdown. Archive scans are cached for 30 days; Dropbox
-   months at least 3 months old that the archive already holds, for 28. A
-   standing rule that is on reads its side again on every run.
-2. **Rules** (`src/lib/autopilot/rules.ts`) decide what's *allowed*: archive
-   months at least `archiveAfterMonths` old; remove a month from Dropbox only
-   when the archive holds it; delete from the archive only after
-   `minKeepMonths` (hard floor 6, the client promise); clear only rebuildable
-   caches.
-3. **Claude** (`src/lib/autopilot/planner.ts`, Opus 5.6 via headless Claude Code
-   on the subscription) chooses among
-   those: holds back months still being edited, picks what to prune and only
-   as much as needed, spots anomalies, and writes the summary. Anything it names
-   that the rules didn't allow is dropped and listed as blocked. Without a
-   token, or if the call fails (usage limit included), the built-in rules plan
-   instead.
-4. **Execute** (`src/lib/autopilot/run.ts`, every 20 seconds): archives start on
-   their own, one at a time, oldest month first, each only when its whole copy
-   fits above the device reserve, then verify. Every deletion waits for a
-   one-tap approval, unless one of the two standing rules under Rules covers it.
-   Both are off until switched on, and work only in Live. The second is
-   locked off in this build (see below):
-   - **Keep free on Dropbox (TB)**: when Dropbox has less than this free, the
-     oldest months that are verified on the archive leave Dropbox, as few as it
-     takes. Each is re-verified file by file right before it goes.
-   - **Make room on the archive**: when a month to archive doesn't fit, the
-     archive's oldest months past the 6-month promise are deleted, at most two
-     at a time, and newer months wait behind the one the room was made for. It
-     waits while any copy to the archive is running. It never deletes a month
-     whose files are still on Dropbox, one changed in the last week, or one you
-     said no to, and it never empties the recycle bin. If a deletion it made
-     didn't bring the space back, it stops deleting for that month on its own
-     and asks for your OK instead.
-   A rule deletes nothing on a run that couldn't read everything. What a rule
-   couldn't do is in the run's summary after "Needs a look". Archive
-   deletions also empty that folder out of the NAS's recycle bin, or no space
-   comes back.
-
-   **Make room is locked.** It can't be switched on from the page, the API or
-   `policy.json` unless the server runs with `FERRY_MAKE_ROOM_RULE=on`. Until
-   then an archive deletion is proposed and waits for one tap, as before. Known
-   cases it still gets wrong, to fix before unlocking: a waiting copy whose only
-   missing files are junk (a `.DS_Store`) counts as needing room; a deletion
-   that ended as failed isn't counted by the "space didn't come back" check;
-   a month with two folders on the archive can be given room it doesn't need.
-5. **Notify** you of the summary, approval requests and results, if a
-   notification service is set up.
-
-It starts in **dry run**: it plans and reports but moves nothing. Switch to
-Live on the page once the plans look right.
-
-Settings in the env file:
-
-| Variable | Purpose |
-|---|---|
-| `CLAUDE_CODE_OAUTH_TOKEN` | Claude planner, billed to the Claude subscription. From `claude setup-token`. Unset = built-in rules only. Needs Claude Code installed on the box (`npm i -g @anthropic-ai/claude-code`). |
-| `FERRY_PINGS_URL` | Notification service. Ferry sends `POST /v1/notify` with `to`, `title`, `message`, `level`, `url` and `key`. It was written for Pings Dispatch, a private team messenger; a small bridge to ntfy or Slack would do. |
-| `FERRY_PINGS_TOKEN` | Its bearer token |
-| `FERRY_MAKE_ROOM_RULE` | `on` unlocks the make-room rule. Leave unset. |
-| `FERRY_PUBLIC_URL` | Base for links in notifications, default `http://localhost:3000` |
-
-If pings stop arriving, the Autopilot page and `ferry_status` say so. Set the
-recipient under Rules, or with `FERRY_NOTIFY_TO` before the first save.
-
-Everything else is in [.env.example](.env.example). State lives in `data/autopilot/` (`policy.json`, `runs.json`,
-`actions.json`, `scan-cache.json`, `pings.json`).
-
-The engine has to be up for any of this, so make sure something restarts it after a
-reboot.
-
-## Claude and other agents
+<details>
+<summary><b>Claude and other agents (MCP)</b></summary>
 
 `mcp/` is an MCP server over Ferry's API. Set `FERRY_AGENT_TOKEN` on the server, put
 the same value in `~/.config/ferry/agent-token` and Ferry's address in
@@ -191,16 +108,13 @@ claude mcp add ferry --scope user -- node "$PWD/ferry-mcp.mjs"
 
 An agent with this token can approve deletions.
 
-## Layout
+</details>
 
-- `src/app/api/` route handlers: auth, devices, dropbox browsing, engine
-  status, settings, transfers.
-- `src/lib/rcd.ts` the rclone rcd client (HTTP, or curl over SSH).
-- `src/lib/jobs.ts` transfer job records; `src/lib/tracker.ts` polls them.
-- `src/lib/autopilot/` weekly archive planner: folder layout, inventory, rules, Claude
-  planner, executor, scheduler. `src/lib/pings.ts` sends Pings notifications.
-- `data/` runtime state, never in git.
+## Help build it
 
-## Contributing
+Ferry began as one studio's tool, so support for other setups is the most useful thing
+you can add. The [roadmap](ROADMAP.md) has tasks sorted by size, including small ones for
+a first contribution. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to run it and how a
+change gets in.
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Ferry is released under the [MIT license](LICENSE).
+[MIT license](LICENSE) · [Report a security problem](SECURITY.md)
