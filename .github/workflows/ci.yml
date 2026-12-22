@@ -1,8 +1,8 @@
 name: CI
+# Only when started by hand (Actions tab, or: gh workflow run ci.yml --ref <branch>).
+# The usual checks run on the maintainer's own machine: scripts/remote-check.sh.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -13,8 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm

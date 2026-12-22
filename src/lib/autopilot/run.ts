@@ -5,6 +5,7 @@ import { JUNK, SpaceError, isOpen, latestAttempt, listJobs, movedInAll, roomOn, 
 import { getDevice, type Device } from "@/lib/devices";
 import { humanBytes } from "@/lib/format";
 import { sendPing, ferryUrl, pingProblem } from "@/lib/pings";
+import { throughBlips } from "@/lib/retry";
 import { shared } from "@/lib/shared";
 import { layout } from "@/lib/autopilot/layout";
 import { monthsAgo } from "@/lib/autopilot/months";
@@ -130,13 +131,23 @@ async function runOnce(trigger: Run["trigger"]): Promise<Run> {
     if (plannerConfigured()) {
       try {
         const runs = await listRuns();
-        const res = await planWithClaude({
+        const input = {
           snapshot,
           candidates,
           policy,
           recentActions: actions,
           lastRun: runs.find((r) => r.id !== run.id && r.status === "done"),
-        });
+        };
+        const res = await throughBlips(
+          () => {
+            now.progress = "planning";
+            return planWithClaude(input);
+          },
+          (why) => {
+            now.progress = "waiting to try Claude again";
+            console.error(`[ferry] planner: ${why}; trying again shortly`);
+          },
+        );
         plan = res.plan;
         run.planner = "claude";
         run.usage = res.usage;

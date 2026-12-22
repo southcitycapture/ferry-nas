@@ -84,13 +84,41 @@ function kindOf(entry: RcEntry): string {
   return "other";
 }
 
-/** Walk a folder once and summarise it. */
+const ENOUGH_PIECES = 100;
+const MAX_SPLIT_DEPTH = 4;
+
+/** Do something for each folder, several at once, sharing GENTLE's number of listings
+ *  between them. Stops at the first failure, once nothing is left running. */
+async function eachGently(folders: string[], visit: (folder: string, config: typeof GENTLE) => Promise<void>): Promise<void> {
+  const lanes = Math.min(GENTLE.Checkers, folders.length);
+  if (!lanes) return;
+  const config = { Checkers: Math.floor(GENTLE.Checkers / lanes) };
+  let next = 0;
+  let failed = false;
+  const lane = async () => {
+    while (next < folders.length && !failed) {
+      try {
+        await visit(folders[next++], config);
+      } catch (e) {
+        failed = true;
+        throw e;
+      }
+    }
+  };
+  const ended = await Promise.allSettled(Array.from({ length: lanes }, lane));
+  for (const r of ended) if (r.status === "rejected") throw r.reason;
+}
+
+/**
+ * Walk a folder once and summarise it, in pieces. The engine
+ * answers a listing in one piece and both ends hold all of it, which for a month of
+ * 450,000 files is a reply of 100 MB. If any piece can't be read the scan fails: a
+ * month that was partly read must never pass for a smaller one.
+ */
 export async function scanFolder(fsName: string, path: string): Promise<FolderStats> {
-  const { list } = await rc.list(fsName, path, { recurse: true, filesOnly: true, noMimeType: true }, GENTLE);
   const stats: FolderStats = { bytes: 0, count: 0, cacheBytes: 0, cacheCount: 0, byKind: {} };
   let newest = 0;
-  for (const e of list) {
-    if (e.IsDir) continue;
+  const add = (e: RcEntry) => {
     const size = Math.max(0, e.Size ?? 0);
     stats.bytes += size;
     stats.count += 1;
@@ -102,7 +130,27 @@ export async function scanFolder(fsName: string, path: string): Promise<FolderSt
     }
     const t = Date.parse(e.ModTime);
     if (Number.isFinite(t) && t > newest) newest = t;
+  };
+
+  // Go down level by level until there are enough pieces for each to be small; a
+  // month can be a handful of folders with everything in one of them. Every folder
+  // is still listed exactly once.
+  let pieces = [path];
+  for (let depth = 0; depth < MAX_SPLIT_DEPTH && pieces.length > 0 && pieces.length < ENOUGH_PIECES; depth++) {
+    const below: string[] = [];
+    await eachGently(pieces, async (folder, config) => {
+      const { list } = await rc.list(fsName, folder, { noMimeType: true }, config);
+      for (const e of list) {
+        if (e.IsDir) below.push(e.Path);
+        else add(e);
+      }
+    });
+    pieces = below;
   }
+  await eachGently(pieces, async (folder, config) => {
+    const { list } = await rc.list(fsName, folder, { recurse: true, filesOnly: true, noMimeType: true }, config);
+    for (const e of list) if (!e.IsDir) add(e);
+  });
   if (newest) stats.newestModTime = new Date(newest).toISOString();
   return stats;
 }

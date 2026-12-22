@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { progressOf } from "@/lib/progress";
-import { isTransient, nextRetry, MAX_AUTO_TRIES } from "@/lib/retry";
+import { isClaudeBlip, isTransient, nextRetry, throughBlips, MAX_AUTO_TRIES } from "@/lib/retry";
 import { assertSafeRemote, readCheck } from "@/lib/rcd";
 import { overlaps, refuseDelete } from "@/lib/autopilot/guards";
 import { buildCandidates, enforce, fallbackPlan, standingRules, MAX_RULE_PRUNES_PER_RUN, type Plan } from "@/lib/autopilot/rules";
@@ -45,6 +45,29 @@ test("which errors are worth retrying", () => {
     assert.equal(isTransient(e), true, e);
   for (const e of ["context canceled", "max transfer limit reached", "no space left on device", "directory not found", "access denied", "invalid_grant", "", "odd"])
     assert.equal(isTransient(e), false, e);
+});
+
+test("Claude is asked again after a network blip, never after a usage limit", async () => {
+  const blip = "Claude Code: API Error: Can't reach the API server — check your internet or DNS (EAI_AGAIN)";
+  for (const e of [blip, "API Error: 529 overloaded_error", "connect ECONNREFUSED 1.2.3.4:443", "API Error: 503"]) assert.equal(isClaudeBlip(e), true, e);
+  for (const e of ["Claude usage limit reached", "API Error: 401 authentication_error", "Invalid bearer token", "Claude Code returned no plan", "Claude Code didn't answer within 600s", "429 rate limit"])
+    assert.equal(isClaudeBlip(e), false, e);
+
+  const attempt = async (errors: string[]) => {
+    let asked = 0;
+    const waited: string[] = [];
+    const ask = async () => {
+      const e = errors[asked++];
+      if (e) throw new Error(e);
+      return "plan";
+    };
+    const got = await throughBlips(ask, (w) => waited.push(w), [1, 1]).catch((e: Error) => e.message);
+    return [got, asked, waited.length];
+  };
+  assert.deepEqual(await attempt([]), ["plan", 1, 0]);
+  assert.deepEqual(await attempt([blip, blip]), ["plan", 3, 2]);
+  assert.deepEqual(await attempt([blip, blip, blip, blip]), [blip, 3, 2], "then the built-in rules plan");
+  assert.deepEqual(await attempt(["usage limit reached"]), ["usage limit reached", 1, 0]);
 });
 
 test("a check passes only on an explicit clean result", () => {

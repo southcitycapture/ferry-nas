@@ -15,7 +15,9 @@ npm test
 npm run build
 ```
 
-CI runs the same checks. The tests start a private rclone on your machine with
+Please run them yourself: nothing runs automatically on a pull request. A maintainer
+reads the change, then runs the same checks on their own machine with
+`scripts/remote-check.sh`, and the result shows on the commit. The tests start a private rclone on your machine with
 temporary folders. They need no Dropbox or NAS, and touch neither. Without rclone,
 the tests that need it are skipped, so install it before you rely on a pass.
 
