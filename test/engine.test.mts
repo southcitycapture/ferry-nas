@@ -912,3 +912,38 @@ test("an approved action never runs on another Dropbox or archive than it was pl
   assert.equal(ok.status, "done", ok.detail);
   assert.ok(!existsSync(join(nas, "@Recycle", path)) && existsSync(join(nas, path, "a.mov")));
 });
+
+test("a new day or hour, chosen at any time of the week, holds from the next one on; no runs on days nobody chose", async () => {
+  const { isDue } = await import("@/lib/autopilot/scheduler");
+  const { DEFAULT_POLICY } = await import("@/lib/autopilot/store");
+  const HOUR = 3600_000;
+  const sunday = Date.UTC(2026, 0, 4, 22); // the last run under the old schedule
+  for (let weeklyDay = 0; weeklyDay < 7; weeklyDay++) {
+    for (const weeklyHour of [0, 9, 23]) {
+      for (let after = 0; after < 7 * 24; after += 7) {
+        const scheduleSetAt = sunday + after * HOUR + HOUR / 4;
+        const policy = { ...DEFAULT_POLICY, timeZone: "UTC", weeklyDay, weeklyHour, scheduleSetAt };
+        const runs: Date[] = [];
+        let last = sunday;
+        // Three weeks, looking once an hour as a stand-in for every 20 seconds.
+        for (let t = sunday + after * HOUR + HOUR / 2; t < scheduleSetAt + 21 * 24 * HOUR; t += HOUR) {
+          if (isDue(policy, last, new Date(t))) runs.push(new Date((last = t)));
+        }
+        const at = `day ${weeklyDay}, ${weeklyHour}:00, chosen ${after} hours after a run`;
+        assert.ok(runs.length >= 2, `${at}: ran ${runs.length} times`);
+        for (const r of runs) assert.deepEqual([r.getUTCDay(), r.getUTCHours()], [weeklyDay, weeklyHour], `${at}: ran ${r.toISOString()}`);
+      }
+    }
+  }
+  // A run that was really missed is still caught up, on whatever day it is noticed.
+  const missed = { ...DEFAULT_POLICY, timeZone: "UTC", weeklyDay: 0, weeklyHour: 22, scheduleSetAt: sunday - HOUR };
+  assert.equal(isDue(missed, sunday, new Date(sunday + 9 * 24 * HOUR)), true);
+});
+
+test("only a real change of day or hour counts as a new schedule", { skip }, async () => {
+  const { DEFAULT_POLICY } = await import("@/lib/autopilot/store");
+  save("autopilot/policy.json", { ...DEFAULT_POLICY, scheduleSetAt: 5 });
+  // The page sends both with every save, changed or not.
+  assert.equal((await runLib.changePolicy({ weeklyDay: 0, weeklyHour: 22, targetKeepMonths: 13 })).scheduleSetAt, 5);
+  assert.ok((await runLib.changePolicy({ weeklyDay: 3 })).scheduleSetAt > 5);
+});

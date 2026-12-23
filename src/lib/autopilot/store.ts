@@ -35,6 +35,8 @@ export interface Policy {
   /** Weekly run, in the office's time zone. 0 = Sunday. */
   weeklyDay: number;
   weeklyHour: number;
+  /** When the day or hour was last changed. 0 = never. */
+  scheduleSetAt: number;
   timeZone: string;
   /** Pings display name (or peer id) that gets summaries and approval requests. */
   notifyTo: string;
@@ -59,6 +61,7 @@ export const DEFAULT_POLICY: Policy = {
   activeWithinDays: 7,
   weeklyDay: 0,
   weeklyHour: 22,
+  scheduleSetAt: 0,
   timeZone: process.env.FERRY_TIME_ZONE || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
   notifyTo: process.env.FERRY_NOTIFY_TO || "",
   archiveDeviceId: process.env.FERRY_ARCHIVE_DEVICE || "",

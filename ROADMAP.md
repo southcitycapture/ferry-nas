@@ -15,8 +15,6 @@ An evening each, and no knowledge of the deletion code needed.
 | Task | Where to look | Done when |
 |---|---|---|
 | **Show "select" without a mouse.** The button appears only on hover, so keyboard and touch users can't see it. | `src/app/page.tsx` | It shows on focus and on touch screens |
-| **Remove a device from the page.** The API can already do it; there is no button. | `src/app/page.tsx`, `src/app/api/devices/[id]` | A button with a confirmation; refused while it's Autopilot's archive device |
-| **Choose Autopilot's day and hour on the page.** The API accepts both. | `src/app/autopilot/page.tsx` | Both can be set under Rules |
 | **A systemd example.** One unit for rclone, one for Ferry. | new `docs/` page | Someone can follow it on a clean Debian machine |
 | **Tell us about your NAS.** Synology, TrueNAS, Unraid: what worked, what didn't. | an issue | It's in the docs |
 
