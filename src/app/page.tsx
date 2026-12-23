@@ -79,6 +79,8 @@ export default function Home() {
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
   const [jobs, setJobs] = useState<Job[]>([]);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [removeError, setRemoveError] = useState<string | null>(null);
   const [showAddDevice, setShowAddDevice] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -176,6 +178,25 @@ export default function Home() {
       setStartError(String(e));
     } finally {
       setStarting(false);
+    }
+  };
+
+  const removeDevice = async (d: Device) => {
+    if (!confirm(`Remove ${d.name} from Ferry? No files are deleted: everything on the device stays where it is.`)) return;
+    setRemoving(d.id);
+    setRemoveError(null);
+    try {
+      const res = await fetch(`/api/devices/${encodeURIComponent(d.id)}`, { method: "DELETE" });
+      const r = await res.json().catch(() => ({}));
+      // 404: someone else removed it already, which is what was asked for.
+      if (!r.ok && res.status !== 404) return setRemoveError(r.error ?? `could not remove ${d.name} (${res.status})`);
+      const left = devices.filter((x) => x.id !== d.id);
+      setDevices((prev) => prev.filter((x) => x.id !== d.id));
+      setDeviceId((cur) => (cur === d.id ? (left[0]?.id ?? null) : cur));
+    } catch (e) {
+      setRemoveError(String(e));
+    } finally {
+      setRemoving(null);
     }
   };
 
@@ -354,35 +375,49 @@ export default function Home() {
             </button>
           </div>
           <div className="space-y-2.5 p-3">
+            {removeError && (
+              <div role="alert" className="rounded-lg bg-danger/12 px-3 py-2 text-sm text-danger">
+                {removeError}
+              </div>
+            )}
             {devices.length === 0 && <Placeholder>No devices yet.</Placeholder>}
             {devices.map((d) => {
               const selected = deviceId === d.id;
               return (
-                <button
+                <div
                   key={d.id}
-                  onClick={() => setDeviceId(d.id)}
-                  className={`w-full rounded-xl border p-3.5 text-left transition ${
+                  className={`relative rounded-xl border transition ${
                     selected ? "border-accent/60 bg-accent/8" : "border-edge bg-panel2/40 hover:border-edge2"
                   }`}
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-ink">{d.name}</span>
-                    <span className="text-xs text-ink3">{d.host}</span>
-                  </div>
-                  <div className="mt-0.5 font-mono text-xs text-ink3">
-                    {d.remote}:{d.share}/{d.basePath}
-                  </div>
-                  {d.space ? (
-                    <div className="mt-2.5">
-                      <FreeBar free={d.space.free} total={d.space.total} />
-                      <div className="mt-1.5 text-xs text-ink2">
-                        <span className="font-medium text-ink">{humanBytes(d.space.free)}</span> free of {humanBytes(d.space.total)}
-                      </div>
+                  <button onClick={() => setDeviceId(d.id)} className="w-full rounded-xl p-3.5 text-left">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-ink">{d.name}</span>
+                      <span className="text-xs text-ink3">{d.host}</span>
                     </div>
-                  ) : (
-                    <div className="mt-2 text-xs text-ink3">space unavailable</div>
-                  )}
-                </button>
+                    <div className="mt-0.5 font-mono text-xs text-ink3">
+                      {d.remote}:{d.share}/{d.basePath}
+                    </div>
+                    {d.space ? (
+                      <div className="mt-2.5">
+                        <FreeBar free={d.space.free} total={d.space.total} />
+                        <div className="mt-1.5 pr-16 text-xs text-ink2">
+                          <span className="font-medium text-ink">{humanBytes(d.space.free)}</span> free of {humanBytes(d.space.total)}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="mt-2 pr-16 text-xs text-ink3">space unavailable</div>
+                    )}
+                  </button>
+                  <button
+                    onClick={() => removeDevice(d)}
+                    disabled={removing !== null}
+                    aria-label={`Remove ${d.name}`}
+                    className="absolute right-2 bottom-2.5 rounded-md px-1.5 py-1 text-xs text-ink3 transition hover:bg-danger/10 hover:text-danger disabled:opacity-50"
+                  >
+                    {removing === d.id ? "Removing…" : "Remove"}
+                  </button>
+                </div>
               );
             })}
           </div>

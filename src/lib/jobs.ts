@@ -143,6 +143,11 @@ function change<T>(fn: (jobs: Job[]) => Promise<T>): Promise<T> {
   });
 }
 
+/** Run `fn` with a device's open transfers. None can start, queue or resume until it ends. */
+export function withOpenJobs<T>(deviceId: string, fn: (open: Job[]) => Promise<T>): Promise<T> {
+  return change((jobs) => fn(jobs.filter((j) => j.deviceId === deviceId && isOpen(j))));
+}
+
 export function basename(p: string): string {
   const parts = p.split("/").filter(Boolean);
   return parts[parts.length - 1] ?? p;

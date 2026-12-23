@@ -883,6 +883,46 @@ test("the archive device can't change while an action is open", { skip }, async 
   assert.equal((await changePolicy({ archiveDeviceId: "qnap-bak" })).archiveDeviceId, "qnap-bak");
 });
 
+test("a device in use can't be removed: not the archive device, nor one with open transfers", { skip }, async () => {
+  const { DeviceInUse, listDevices, removeDevice } = await import("@/lib/devices");
+  const refused = (why: RegExp) => (e: unknown) => e instanceof DeviceInUse && why.test(e.message);
+  const ids = async () => (await listDevices()).map((d) => d.id);
+  const jobsBefore = state<Job[]>("jobs.json");
+  const other = { ...DEVICE, id: "other", name: "Other" };
+  put(join(nas, "RealEstate-2026/keep/a.mov"), 10);
+  try {
+    save("devices.json", [DEVICE, other]);
+    save("jobs.json", []);
+
+    await assert.rejects(removeDevice("qnap-bak"), refused(/QNAP is Autopilot's archive device/));
+
+    const job = { id: "j", jobid: 0, source: "x", deviceId: "other", deviceName: "Other", destName: "WF 9_Sep", srcFs: "db:x", dstFs: "qnap:Storage/x", startedAt: 1 };
+    for (const open of [{ status: "running" }, { status: "queued" }, { status: "unknown", retryAt: Date.now() + 3600_000 }]) {
+      save("jobs.json", [{ ...job, ...open }]);
+      await assert.rejects(removeDevice("other"), refused(/WF 9_Sep to Other is still running or waiting/), open.status);
+    }
+    assert.deepEqual(await ids(), ["qnap-bak", "other"], "a refusal changes nothing");
+
+    // A transfer asked for at the same moment: whichever comes first, none is left without its device.
+    save("jobs.json", []);
+    put(join(db, WF, "WF 9_Sep/a.mov"), 10);
+    const [started, removed] = await Promise.all([jobsLib.startJob(`${WF}/WF 9_Sep`, "other").catch(() => null), removeDevice("other").catch(() => false)]);
+    assert.equal(removed, !started);
+    if (started) await until(started.id, (j) => j.status === "done" && j.verify?.status === "passed");
+    save("devices.json", [DEVICE, other]);
+
+    // An ended transfer is history, not a reason to refuse.
+    save("jobs.json", [{ ...job, status: "done" }]);
+    assert.equal(await removeDevice("other"), true);
+    assert.deepEqual(await ids(), ["qnap-bak"]);
+    assert.equal(await removeDevice("other"), false);
+    assert.ok(existsSync(join(nas, "RealEstate-2026/keep/a.mov")), "no files are deleted");
+  } finally {
+    save("devices.json", [DEVICE]);
+    save("jobs.json", jobsBefore);
+  }
+});
+
 test("an approved action never runs on another Dropbox or archive than it was planned for", { skip }, async () => {
   const path = "RealEstate-2024/WF 3_Mar";
   put(join(nas, path, "a.mov"), 10);

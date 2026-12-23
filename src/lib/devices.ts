@@ -43,6 +43,8 @@ export async function upsertDevice(device: Device): Promise<Device[]> {
 }
 
 export class DeviceError extends Error {}
+/** The device can't be removed while something still depends on it. */
+export class DeviceInUse extends DeviceError {}
 
 function slug(s: string): string {
   return (
@@ -132,12 +134,29 @@ export async function addDevice(input: NewDeviceInput): Promise<Device> {
   return device;
 }
 
+/**
+ * Take a device off the list. No files are touched. Refused while Autopilot archives
+ * to it or a transfer to it is open. Both locks are held until it is saved, so neither
+ * can change in between; Autopilot's comes first, as when it starts a transfer.
+ */
 export async function removeDevice(id: string): Promise<boolean> {
-  const devices = await listDevices();
-  const next = devices.filter((d) => d.id !== id);
-  if (next.length === devices.length) return false;
-  await saveDevices(next);
-  // Note: the rclone remote is intentionally left in place (cheap, and avoids
-  // deleting a remote another device or the CLI tooling might share).
-  return true;
+  const [{ getPolicy, serialize }, { withOpenJobs }] = await Promise.all([import("@/lib/autopilot/store"), import("@/lib/jobs")]);
+  return serialize(() =>
+    withOpenJobs(id, async (open) => {
+      const devices = await listDevices();
+      const device = devices.find((d) => d.id === id);
+      if (!device) return false;
+      if ((await getPolicy()).archiveDeviceId === id) {
+        throw new DeviceInUse(`${device.name} is Autopilot's archive device. Choose another one under Rules on the Autopilot page first.`);
+      }
+      if (open.length) {
+        const which = open.length === 1 ? `The transfer of ${open[0].destName} to ${device.name} is` : `${open.length} transfers to ${device.name} are`;
+        throw new DeviceInUse(`${which} still running or waiting. Let ${open.length === 1 ? "it" : "them"} finish, or stop ${open.length === 1 ? "it" : "them"} first.`);
+      }
+      await saveDevices(devices.filter((d) => d.id !== id));
+      // Note: the rclone remote is intentionally left in place (cheap, and avoids
+      // deleting a remote another device or the CLI tooling might share).
+      return true;
+    }),
+  );
 }
