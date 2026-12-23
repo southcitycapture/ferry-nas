@@ -526,7 +526,9 @@ export async function changePolicy(next: Partial<Policy>): Promise<Policy> {
       const open = (await listActions()).filter((a) => OPEN.includes(a.status)).length;
       if (open) throw new PolicyConflict(`${open} action(s) are still open on the current archive device. Finish or decline them first.`);
     }
-    return savePolicy(next);
+    // A missed run is counted from here, so a new schedule isn't taken for one.
+    const moved = (["weeklyDay", "weeklyHour"] as const).some((k) => next[k] !== undefined && next[k] !== before[k]);
+    return savePolicy(moved ? { ...next, scheduleSetAt: Date.now() } : next);
   });
 }
 

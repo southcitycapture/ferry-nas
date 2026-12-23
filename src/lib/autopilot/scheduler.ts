@@ -28,13 +28,15 @@ function zoned(now: Date, timeZone: string): { weekday: number; hour: number } {
   };
 }
 
-/** Due when it's the scheduled hour and the last run was days ago, or when a
- *  run was missed entirely (server off on Sunday night). */
+/** Due when it's the scheduled hour, or when a run was missed entirely (server off
+ *  on Sunday night). The one-day gap stops a second run in the same hour; a longer
+ *  one would skip the first run after the day was changed. For the same reason a
+ *  missed run is counted from the last change, when that is later than the last run. */
 export function isDue(policy: Policy, lastRun: number, now = new Date()): boolean {
   const since = now.getTime() - lastRun;
   const { weekday, hour } = zoned(now, policy.timeZone);
-  if (weekday === policy.weeklyDay && hour === policy.weeklyHour && since > 5 * 86400_000) return true;
-  return lastRun > 0 && since > 8 * 86400_000;
+  if (weekday === policy.weeklyDay && hour === policy.weeklyHour && since > 86400_000) return true;
+  return lastRun > 0 && now.getTime() - Math.max(lastRun, policy.scheduleSetAt) > 8 * 86400_000;
 }
 
 // Between weekly runs Dropbox can fall under the amount the owner wants kept free.

@@ -448,6 +448,31 @@ function Settings({
           </select>
           <span className="mt-1 block text-xs text-ink3">Can&apos;t change while anything is waiting or running</span>
         </label>
+        <div className="text-sm">
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block">
+              <span className="text-ink2">Run every</span>
+              <select className="field mt-1" value={p.weeklyDay} onChange={(e) => setP({ ...p, weeklyDay: Number(e.target.value) })}>
+                {DAYS.map((d, i) => (
+                  <option key={d} value={i}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="text-ink2">At</span>
+              <select className="field mt-1" value={p.weeklyHour} onChange={(e) => setP({ ...p, weeklyHour: Number(e.target.value) })}>
+                {Array.from({ length: 24 }, (_, h) => (
+                  <option key={h} value={h}>
+                    {h}:00
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <span className="mt-1 block text-xs text-ink3">Time zone: {policy.timeZone}</span>
+        </div>
         {num("archiveAfterMonths", "Archive months older than", "1 = last month and earlier")}
         {num("minKeepMonths", "Never delete before (months)", "Your client promise. Can't go below 6.")}
         {num("targetKeepMonths", "Keep on the archive (months)", "Older months are removed only when space is needed")}
@@ -501,6 +526,8 @@ function Settings({
               archiveAfterMonths: p.archiveAfterMonths,
               minKeepMonths: p.minKeepMonths,
               targetKeepMonths: p.targetKeepMonths,
+              weeklyDay: p.weeklyDay,
+              weeklyHour: p.weeklyHour,
               notifyTo: p.notifyTo,
               ...(p.archiveDeviceId !== policy.archiveDeviceId ? { archiveDeviceId: p.archiveDeviceId } : {}),
               dropboxKeepFreeTB: p.dropboxKeepFreeTB,

@@ -4,7 +4,8 @@
 
 `/autopilot` runs the storage housekeeping every week (Sunday 22:00 by default) so
 months move off Dropbox without anyone remembering to. Choose the archive device
-under Rules on that page first; until then it does nothing.
+under Rules on that page first; until then it does nothing. The day and hour are
+set there too.
 
 1. **Scan** both tiers: every month folder on Dropbox and on the archive
    device (nested or flat inside its year), with sizes, file counts, newest edit
