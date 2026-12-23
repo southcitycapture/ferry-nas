@@ -1,6 +1,7 @@
 import "server-only";
 import path from "node:path";
 import { readJson, writeJson } from "@/lib/jsonfile";
+import { serializer, shared } from "@/lib/shared";
 
 /**
  * A destination "device" is an rclone SMB remote plus friendly metadata. The
@@ -20,6 +21,12 @@ export interface Device {
 
 const DATA_DIR = path.join(process.cwd(), "data");
 const FILE = path.join(DATA_DIR, "devices.json");
+
+// Adding and removing read the list, change it and write it back, one at a time.
+// Taken last, after any other lock, and never held while waiting for the engine.
+const serializeList = serializer("devices");
+/** Remote names being set up right now, which the engine may not list yet. */
+const settingUp = shared<Set<string>>("devices.settingUp", () => new Set());
 
 export async function listDevices(): Promise<Device[]> {
   return readJson<Device[]>(FILE, []);
@@ -81,12 +88,24 @@ export async function addDevice(input: NewDeviceInput): Promise<Device> {
   if (!input.share?.trim()) throw new DeviceError("share is required");
   if (!input.username?.trim() || !input.password) throw new DeviceError("SMB username and password are required");
 
-  const devices = await listDevices();
-  const reserved = new Set([DROPBOX_FS.slice(0, -1), "db", "qnap", ...devices.map((d) => d.remote)]);
+  // The engine's own list counts too: a removed device leaves its remote there. Using
+  // that name again would overwrite it, and delete it if the check below fails.
+  const { remotes } = await rc.listRemotes();
+  const reserved = new Set([DROPBOX_FS.slice(0, -1), "db", "qnap", ...(remotes ?? []), ...(await listDevices()).map((d) => d.remote)]);
   let remote = slug(name);
   let n = 1;
-  while (reserved.has(remote)) remote = `${slug(name)}-${++n}`;
+  while (reserved.has(remote) || settingUp.has(remote)) remote = `${slug(name)}-${++n}`;
+  settingUp.add(remote);
+  try {
+    return await setUp(remote, name, input);
+  } finally {
+    settingUp.delete(remote);
+  }
+}
 
+/** Create the remote, check it, and put the device on the list. */
+async function setUp(remote: string, name: string, input: NewDeviceInput): Promise<Device> {
+  const { rc } = await import("@/lib/rcd");
   // Create the SMB remote on the engine (rclone obscures the password).
   await rc.configCreate(remote, "smb", {
     host: input.host.trim(),
@@ -110,28 +129,28 @@ export async function addDevice(input: NewDeviceInput): Promise<Device> {
     );
   }
 
-  const id = (() => {
-    const base = slug(name);
-    let k = 1;
+  return serializeList(async () => {
+    // Read again: devices may have come or gone while the share was being checked.
+    const devices = await listDevices();
     const ids = new Set(devices.map((d) => d.id));
-    let candidate = base;
-    while (ids.has(candidate)) candidate = `${base}-${++k}`;
-    return candidate;
-  })();
+    const base = slug(name);
+    let id = base;
+    let k = 1;
+    while (ids.has(id)) id = `${base}-${++k}`;
 
-  const device: Device = {
-    id,
-    name,
-    remote,
-    host: input.host.trim(),
-    share: input.share.trim(),
-    basePath: (input.basePath ?? "").trim(),
-    reserveGiB: Number.isFinite(input.reserveGiB) ? Number(input.reserveGiB) : 100,
-    note: input.note?.trim() || undefined,
-  };
-  devices.push(device);
-  await saveDevices(devices);
-  return device;
+    const device: Device = {
+      id,
+      name,
+      remote,
+      host: input.host.trim(),
+      share: input.share.trim(),
+      basePath: (input.basePath ?? "").trim(),
+      reserveGiB: Number.isFinite(input.reserveGiB) ? Number(input.reserveGiB) : 100,
+      note: input.note?.trim() || undefined,
+    };
+    await saveDevices([...devices, device]);
+    return device;
+  });
 }
 
 /**
@@ -153,7 +172,8 @@ export async function removeDevice(id: string): Promise<boolean> {
         const which = open.length === 1 ? `The transfer of ${open[0].destName} to ${device.name} is` : `${open.length} transfers to ${device.name} are`;
         throw new DeviceInUse(`${which} still running or waiting. Let ${open.length === 1 ? "it" : "them"} finish, or stop ${open.length === 1 ? "it" : "them"} first.`);
       }
-      await saveDevices(devices.filter((d) => d.id !== id));
+      // From the list as it is now: a device may have been added since it was read.
+      await serializeList(async () => saveDevices((await listDevices()).filter((d) => d.id !== id)));
       // Note: the rclone remote is intentionally left in place (cheap, and avoids
       // deleting a remote another device or the CLI tooling might share).
       return true;
