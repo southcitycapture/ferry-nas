@@ -993,6 +993,7 @@ test("clock changes: one run a week, in the next hour when the chosen one is ski
     ["America/New_York", "2026-10-31T12:00Z", 0, 1, "2026-11-01T05:00Z"], // happens twice: the first
     ["America/New_York", "2026-10-31T12:00Z", 0, 2, "2026-11-01T07:00Z"],
     ["America/Havana", "2026-03-07T12:00Z", 0, 0, "2026-03-08T05:00Z"], // midnight skipped
+    ["Antarctica/Troll", "2026-10-24T12:00Z", 3, 22, "2026-10-28T22:00Z"], // back two hours on the Sunday before
     ["UTC", "2026-03-07T12:00Z", 0, 2, "2026-03-08T02:00Z"],
   ];
   for (const [timeZone, from, weeklyDay, weeklyHour, expected] of cases) {

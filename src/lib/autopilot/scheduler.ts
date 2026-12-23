@@ -43,10 +43,11 @@ function inScheduledHour(policy: Policy, now: Date): boolean {
   };
   const current = hourOfWeek(now);
   // How far the clock moved in the last hour: 1, or 2 just after it goes forward.
-  // (0 just after it goes back; the scheduled hour still counts then.)
+  // Just after it goes back this is 0, or wraps round to nearly a week where it goes
+  // back two hours; only the scheduled hour itself counts then.
   const moved = (current - hourOfWeek(new Date(now.getTime() - 3600_000)) + 168) % 168;
   const sinceScheduled = (current - (policy.weeklyDay * 24 + policy.weeklyHour) + 168) % 168;
-  return sinceScheduled < Math.max(moved, 1);
+  return sinceScheduled < (moved > 0 && moved < 84 ? moved : 1);
 }
 
 /** Due when it's the scheduled hour, or when a run was missed entirely (server off
