@@ -987,3 +987,63 @@ test("only a real change of day or hour counts as a new schedule", { skip }, asy
   assert.equal((await runLib.changePolicy({ weeklyDay: 0, weeklyHour: 22, targetKeepMonths: 13 })).scheduleSetAt, 5);
   assert.ok((await runLib.changePolicy({ weeklyDay: 3 })).scheduleSetAt > 5);
 });
+
+/** Runs `fn` with the engine's remotes kept in a map; `check` answers the write check. */
+async function withFakeRemotes(remotes: Map<string, string>, check: (fs: string) => Promise<void>, fn: () => Promise<void>) {
+  const { rc } = await import("@/lib/rcd");
+  const real = { ...rc };
+  Object.assign(rc, {
+    listRemotes: async () => ({ remotes: [...remotes.keys()] }),
+    configCreate: async (name: string, _type: string, p: Record<string, string>) => void remotes.set(name, p.pass),
+    configDelete: async (name: string) => void remotes.delete(name),
+    mkdir: check,
+    rmdir: async () => {},
+  });
+  const before = state("devices.json");
+  try {
+    await fn();
+  } finally {
+    Object.assign(rc, real);
+    save("devices.json", before);
+  }
+}
+const NEW = { name: "Office NAS", host: "192.0.2.20", share: "Storage", username: "u", password: "new" };
+
+test("adding a device never overwrites or deletes a connection it didn't make", { skip }, async () => {
+  const { addDevice } = await import("@/lib/devices");
+  const remotes = new Map([["office-nas", "old"]]); // left by a device that was removed
+  let works = false;
+  const check = async () => {
+    if (!works) throw new Error("access denied");
+  };
+  await withFakeRemotes(remotes, check, async () => {
+    save("devices.json", [DEVICE]);
+    await assert.rejects(addDevice(NEW), /Could not write to/);
+    assert.deepEqual([...remotes], [["office-nas", "old"]], "a wrong password cleans up only what it made");
+    works = true;
+    assert.equal((await addDevice(NEW)).remote, "office-nas-2");
+    assert.equal(remotes.get("office-nas"), "old");
+  });
+});
+
+test("devices added and removed at the same time: none comes back, none is lost", { skip }, async () => {
+  const { addDevice, listDevices, removeDevice } = await import("@/lib/devices");
+  const remotes = new Map<string, string>();
+  let open = () => {};
+  const gate = new Promise<void>((r) => (open = r));
+  let checking = 0;
+  const check = async () => {
+    checking++;
+    await gate;
+  };
+  await withFakeRemotes(remotes, check, async () => {
+    save("devices.json", [DEVICE, { ...DEVICE, id: "spare", name: "Spare" }]);
+    const adding = [addDevice(NEW), addDevice(NEW)];
+    while (checking < 2) await sleep(5);
+    assert.equal(await removeDevice("spare"), true, "removing doesn't wait for a slow check");
+    open();
+    const added = await Promise.all(adding);
+    assert.equal(new Set(added.map((d) => d.remote)).size, 2, "each has its own connection");
+    assert.deepEqual((await listDevices()).map((d) => d.id).sort(), ["office-nas", "office-nas-2", "qnap-bak"]);
+  });
+});
