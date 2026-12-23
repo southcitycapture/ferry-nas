@@ -19,13 +19,35 @@ const TICK_MS = 20_000;
 let started = false;
 let inFlight = false;
 
+// Kept between looks: making one is far slower than using it.
+let clock: { timeZone: string; format: Intl.DateTimeFormat } | undefined;
+
 function zoned(now: Date, timeZone: string): { weekday: number; hour: number } {
-  const parts = new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short", hour: "numeric", hourCycle: "h23" }).formatToParts(now);
+  if (clock?.timeZone !== timeZone) {
+    clock = { timeZone, format: new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short", hour: "numeric", hourCycle: "h23" }) };
+  }
+  const parts = clock.format.formatToParts(now);
   const wd = parts.find((p) => p.type === "weekday")?.value ?? "Sun";
   return {
     weekday: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(wd),
     hour: Number(parts.find((p) => p.type === "hour")?.value ?? 0),
   };
+}
+
+/** True in the scheduled hour. When the clocks go forward over that hour, it never
+ *  comes, so the hour that follows the jump stands in for it. */
+function inScheduledHour(policy: Policy, now: Date): boolean {
+  const hourOfWeek = (t: Date) => {
+    const { weekday, hour } = zoned(t, policy.timeZone);
+    return weekday * 24 + hour;
+  };
+  const current = hourOfWeek(now);
+  // How far the clock moved in the last hour: 1, or 2 just after it goes forward.
+  // Just after it goes back this is 0, or wraps round to nearly a week where it goes
+  // back two hours; only the scheduled hour itself counts then.
+  const moved = (current - hourOfWeek(new Date(now.getTime() - 3600_000)) + 168) % 168;
+  const sinceScheduled = (current - (policy.weeklyDay * 24 + policy.weeklyHour) + 168) % 168;
+  return sinceScheduled < (moved > 0 && moved < 84 ? moved : 1);
 }
 
 /** Due when it's the scheduled hour, or when a run was missed entirely (server off
@@ -34,8 +56,7 @@ function zoned(now: Date, timeZone: string): { weekday: number; hour: number } {
  *  missed run is counted from the last change, when that is later than the last run. */
 export function isDue(policy: Policy, lastRun: number, now = new Date()): boolean {
   const since = now.getTime() - lastRun;
-  const { weekday, hour } = zoned(now, policy.timeZone);
-  if (weekday === policy.weeklyDay && hour === policy.weeklyHour && since > 86400_000) return true;
+  if (since > 86400_000 && inScheduledHour(policy, now)) return true;
   return lastRun > 0 && now.getTime() - Math.max(lastRun, policy.scheduleSetAt) > 8 * 86400_000;
 }
 

@@ -980,6 +980,39 @@ test("a new day or hour, chosen at any time of the week, holds from the next one
   assert.equal(isDue(missed, sunday, new Date(sunday + 9 * 24 * HOUR)), true);
 });
 
+test("clock changes: one run a week, in the next hour when the chosen one is skipped", async () => {
+  const { isDue } = await import("@/lib/autopilot/scheduler");
+  const { DEFAULT_POLICY } = await import("@/lib/autopilot/store");
+  const MINUTE = 60_000;
+  const WEEK = 7 * 24 * 60 * MINUTE;
+  const cases: [string, string, number, number, string][] = [
+    // zone, the day before the change, day, hour, when that week's run starts
+    ["America/New_York", "2026-03-07T12:00Z", 0, 1, "2026-03-08T06:00Z"], // the hour before the jump
+    ["America/New_York", "2026-03-07T12:00Z", 0, 2, "2026-03-08T07:00Z"], // skipped: 3:00 instead
+    ["America/New_York", "2026-03-07T12:00Z", 0, 3, "2026-03-08T07:00Z"],
+    ["America/New_York", "2026-10-31T12:00Z", 0, 1, "2026-11-01T05:00Z"], // happens twice: the first
+    ["America/New_York", "2026-10-31T12:00Z", 0, 2, "2026-11-01T07:00Z"],
+    ["America/Havana", "2026-03-07T12:00Z", 0, 0, "2026-03-08T05:00Z"], // midnight skipped
+    ["Antarctica/Troll", "2026-10-24T12:00Z", 3, 22, "2026-10-28T22:00Z"], // back two hours on the Sunday before
+    ["UTC", "2026-03-07T12:00Z", 0, 2, "2026-03-08T02:00Z"],
+  ];
+  for (const [timeZone, from, weeklyDay, weeklyHour, expected] of cases) {
+    const policy = { ...DEFAULT_POLICY, timeZone, weeklyDay, weeklyHour, scheduleSetAt: 0 };
+    const start = Date.parse(from);
+    const runs: number[] = [];
+    let last = Date.parse(expected) - WEEK;
+    for (let t = start; t < start + 3 * WEEK; t += 5 * MINUTE) {
+      if (isDue(policy, last, new Date(t))) runs.push((last = t));
+    }
+    const at = `${timeZone}, ${weeklyHour}:00: ${runs.map((r) => new Date(r).toISOString())}`;
+    assert.equal(runs[0], Date.parse(expected), at);
+    assert.equal(runs.length, 3, at);
+    // Back at the chosen hour the week after.
+    const hour = new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", hourCycle: "h23" });
+    for (const r of runs.slice(1)) assert.equal(Number(hour.format(r)), weeklyHour, at);
+  }
+});
+
 test("only a real change of day or hour counts as a new schedule", { skip }, async () => {
   const { DEFAULT_POLICY } = await import("@/lib/autopilot/store");
   save("autopilot/policy.json", { ...DEFAULT_POLICY, scheduleSetAt: 5 });
